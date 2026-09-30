@@ -2,6 +2,7 @@ package com.azzam.autobow.gui;
 
 import com.azzam.autobow.config.AutoBowConfig;
 import com.azzam.autobow.config.BowSwitchPreference;
+import com.azzam.autobow.config.HudPosition;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.option.KeybindsScreen;
@@ -32,7 +33,7 @@ public class AutoBowConfigScreen extends Screen {
         int buttonHeight = 20;
         int leftCol = centerX - buttonWidth - 5;
         int rightCol = centerX + 5;
-        int startY = 32;
+        int startY = 30;
         int rowGap = 24;
 
         // Row 1: Enable / Disable Toggle & Auto-Switch Bow
@@ -101,27 +102,39 @@ public class AutoBowConfigScreen extends Screen {
                                 (button, value) -> config.chargeTicks = value)
         );
 
-        // Row 5: Sound Warning & HUD Display
-        this.addDrawableChild(
-                CyclingButtonWidget.onOffBuilder(config.playSoundWarning)
-                        .build(leftCol, startY + rowGap * 4, buttonWidth, buttonHeight, Text.literal("Warning Sound"),
-                                (button, value) -> config.playSoundWarning = value)
-        );
-
+        // Row 5: HUD Overlay Toggle & HUD Position Preset
         this.addDrawableChild(
                 CyclingButtonWidget.onOffBuilder(config.showHud)
-                        .build(rightCol, startY + rowGap * 4, buttonWidth, buttonHeight, Text.literal("HUD Overlay"),
+                        .build(leftCol, startY + rowGap * 4, buttonWidth, buttonHeight, Text.literal("HUD Overlay"),
                                 (button, value) -> config.showHud = value)
         );
 
-        // Row 6: Configure Key Binds Button
+        List<HudPosition> posValues = List.of(HudPosition.values());
+        HudPosition currentPos = config.hudPosition != null ? config.hudPosition : HudPosition.TOP_LEFT;
+        this.addDrawableChild(
+                CyclingButtonWidget.<HudPosition>builder(val -> Text.literal(val.getDisplayName()), currentPos)
+                        .values(posValues)
+                        .build(rightCol, startY + rowGap * 4, buttonWidth, buttonHeight, Text.literal("HUD Position"),
+                                (button, value) -> config.hudPosition = value)
+        );
+
+        // Row 6: Drag HUD Button & Key Binds Button
+        this.addDrawableChild(
+                ButtonWidget.builder(Text.literal("Drag / Move HUD..."), button -> {
+                    config.save();
+                    if (this.client != null) {
+                        this.client.setScreen(new AutoBowHudEditScreen(this));
+                    }
+                }).dimensions(leftCol, startY + rowGap * 5 + 2, buttonWidth, buttonHeight).build()
+        );
+
         this.addDrawableChild(
                 ButtonWidget.builder(Text.literal("Configure Key Binds..."), button -> {
                     config.save();
                     if (this.client != null) {
                         this.client.setScreen(new KeybindsScreen(this, this.client.options));
                     }
-                }).dimensions(centerX - 100, startY + rowGap * 5 + 4, 200, 20).build()
+                }).dimensions(rightCol, startY + rowGap * 5 + 2, buttonWidth, buttonHeight).build()
         );
 
         // Done button at bottom
@@ -131,7 +144,7 @@ public class AutoBowConfigScreen extends Screen {
                     if (this.client != null) {
                         this.client.setScreen(this.parent);
                     }
-                }).dimensions(centerX - 100, startY + rowGap * 6 + 10, 200, 20).build()
+                }).dimensions(centerX - 100, startY + rowGap * 6 + 8, 200, 20).build()
         );
     }
 
@@ -139,14 +152,14 @@ public class AutoBowConfigScreen extends Screen {
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         super.render(context, mouseX, mouseY, delta);
 
-        context.drawCenteredTextWithShadow(this.textRenderer, this.title, this.width / 2, 14, 0xFFFFFF);
+        context.drawCenteredTextWithShadow(this.textRenderer, this.title, this.width / 2, 12, 0xFFFFFFFF);
 
         context.drawCenteredTextWithShadow(
                 this.textRenderer,
-                Text.literal("§7Durability protection pauses Auto-Bow or switches before breaking."),
+                Text.literal("§7Trajectory assist compensates for arrow drop without moving your crosshair off target."),
                 this.width / 2,
-                this.height - 20,
-                0xAAAAAA
+                this.height - 18,
+                0xFFAAAAAA
         );
     }
 

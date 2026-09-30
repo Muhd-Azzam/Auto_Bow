@@ -2,6 +2,7 @@ package com.azzam.autobow.gui;
 
 import com.azzam.autobow.AutoBowController;
 import com.azzam.autobow.config.AutoBowConfig;
+import com.azzam.autobow.config.HudPosition;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
@@ -10,12 +11,13 @@ import net.minecraft.item.Items;
 import net.minecraft.text.Text;
 
 public class AutoBowHud {
-    // Colors with full Alpha (0xFF) channel to ensure visibility in modern Minecraft DrawContext
-    private static final int COLOR_WHITE = 0xFFFFFFFF;
-    private static final int COLOR_GREEN = 0xFF55FF55;
-    private static final int COLOR_GOLD  = 0xFFFFAA00;
-    private static final int COLOR_RED   = 0xFFFF5555;
-    private static final int COLOR_GRAY  = 0xFFAAAAAA;
+    // 32-bit ARGB colors (full alpha 0xFF)
+    public static final int COLOR_WHITE = 0xFFFFFFFF;
+    public static final int COLOR_GREEN = 0xFF55FF55;
+    public static final int COLOR_GOLD  = 0xFFFFAA00;
+    public static final int COLOR_RED   = 0xFFFF5555;
+    public static final int COLOR_AQUA  = 0xFF55FFFF;
+    public static final int COLOR_GRAY  = 0xFFAAAAAA;
 
     public static void render(DrawContext context, MinecraftClient client) {
         AutoBowConfig config = AutoBowConfig.getInstance();
@@ -28,9 +30,11 @@ public class AutoBowHud {
             return;
         }
 
+        renderHudBox(context, client, config, -1, -1, false);
+    }
+
+    public static int[] renderHudBox(DrawContext context, MinecraftClient client, AutoBowConfig config, int overrideX, int overrideY, boolean isEditing) {
         TextRenderer textRenderer = client.textRenderer;
-        int x = config.hudX;
-        int y = config.hudY;
 
         String statusText = "AutoBow: " + (config.enabled ? "§a[ON]" : "§c[OFF]");
         String durabilityText = null;
@@ -39,10 +43,12 @@ public class AutoBowHud {
         int durColor = COLOR_WHITE;
 
         ItemStack bow = null;
-        if (client.player.getMainHandStack().isOf(Items.BOW)) {
-            bow = client.player.getMainHandStack();
-        } else if (client.player.getOffHandStack().isOf(Items.BOW)) {
-            bow = client.player.getOffHandStack();
+        if (client.player != null) {
+            if (client.player.getMainHandStack().isOf(Items.BOW)) {
+                bow = client.player.getMainHandStack();
+            } else if (client.player.getOffHandStack().isOf(Items.BOW)) {
+                bow = client.player.getOffHandStack();
+            }
         }
 
         if (bow != null && bow.isDamageable()) {
@@ -69,6 +75,11 @@ public class AutoBowHud {
             } else {
                 ammoText = "Ammo: " + (arrows > 0 ? "§e" + arrows + " arrows" : "§c0 (Empty)");
             }
+        } else if (isEditing) {
+            // Preview lines for the edit screen
+            durabilityText = "Bow: 350/384 §b[Mending]";
+            ammoText = "Ammo: §e48 arrows";
+            durColor = COLOR_GREEN;
         }
 
         int width = textRenderer.getWidth(statusText);
@@ -78,19 +89,67 @@ public class AutoBowHud {
         if (ammoText != null) {
             width = Math.max(width, textRenderer.getWidth(ammoText));
         }
-        if (assistText != null && config.enabled) {
+        if (assistText != null && (config.enabled || isEditing)) {
             width = Math.max(width, textRenderer.getWidth(assistText));
         }
 
         int lineCount = 1;
         if (durabilityText != null) lineCount++;
         if (ammoText != null) lineCount++;
-        if (assistText != null && config.enabled) lineCount++;
+        if (assistText != null && (config.enabled || isEditing)) lineCount++;
 
         int height = lineCount * 11 + 2;
 
-        // Dark background box
-        context.fill(x - 4, y - 4, x + width + 4, y + height - 1, 0x80000000);
+        int screenWidth = client.getWindow().getScaledWidth();
+        int screenHeight = client.getWindow().getScaledHeight();
+
+        int x;
+        int y;
+
+        if (overrideX >= 0 && overrideY >= 0) {
+            x = overrideX;
+            y = overrideY;
+        } else {
+            HudPosition pos = config.hudPosition != null ? config.hudPosition : HudPosition.TOP_LEFT;
+            switch (pos) {
+                case TOP_RIGHT:
+                    x = screenWidth - width - 12;
+                    y = 10;
+                    break;
+                case BOTTOM_LEFT:
+                    x = 10;
+                    y = screenHeight - height - 12;
+                    break;
+                case BOTTOM_RIGHT:
+                    x = screenWidth - width - 12;
+                    y = screenHeight - height - 12;
+                    break;
+                case CUSTOM:
+                    x = Math.max(0, Math.min(screenWidth - width - 6, config.hudX));
+                    y = Math.max(0, Math.min(screenHeight - height - 6, config.hudY));
+                    break;
+                case TOP_LEFT:
+                default:
+                    x = 10;
+                    y = 10;
+                    break;
+            }
+        }
+
+        // Draw background box
+        context.fill(x - 4, y - 4, x + width + 4, y + height - 1, isEditing ? 0xB0102030 : 0x80000000);
+
+        if (isEditing) {
+            // Draw cyan border when in edit/drag mode
+            int boxX1 = x - 4;
+            int boxY1 = y - 4;
+            int boxX2 = x + width + 4;
+            int boxY2 = y + height - 1;
+            context.fill(boxX1, boxY1, boxX2, boxY1 + 1, COLOR_AQUA);
+            context.fill(boxX1, boxY2 - 1, boxX2, boxY2, COLOR_AQUA);
+            context.fill(boxX1, boxY1, boxX1 + 1, boxY2, COLOR_AQUA);
+            context.fill(boxX2 - 1, boxY1, boxX2, boxY2, COLOR_AQUA);
+        }
 
         int curY = y;
         // Status Line
@@ -110,8 +169,10 @@ public class AutoBowHud {
         }
 
         // Trajectory Assist Line
-        if (assistText != null && config.enabled) {
+        if (assistText != null && (config.enabled || isEditing)) {
             context.drawTextWithShadow(textRenderer, Text.literal(assistText), x, curY, COLOR_GRAY);
         }
+
+        return new int[]{x, y, width + 8, height + 3};
     }
 }

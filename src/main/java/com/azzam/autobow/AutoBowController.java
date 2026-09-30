@@ -30,6 +30,7 @@ public class AutoBowController {
     private static int chargeTimer = 0;
     private static int cooldownTimer = 0;
     private static boolean isCharging = false;
+    private static Entity lockedTarget = null;
 
     public static void onTick(MinecraftClient client) {
         AutoBowConfig config = AutoBowConfig.getInstance();
@@ -133,8 +134,26 @@ public class AutoBowController {
 
         // Optional targeting check: Only shoot when crosshair detects a living entity within range
         if (config.onlyWhenTargetingMob) {
-            boolean mobDetected = isMobInCrosshair(client, config.mobDetectionRange);
-            if (!mobDetected) {
+            boolean validTarget = false;
+
+            // If we already locked onto a target during this draw, check if it's still alive & in range
+            if (isCharging && lockedTarget != null && lockedTarget.isAlive() && !lockedTarget.isRemoved()) {
+                double distSq = client.player.squaredDistanceTo(lockedTarget);
+                if (distSq <= (double) (config.mobDetectionRange * config.mobDetectionRange)) {
+                    validTarget = true;
+                }
+            }
+
+            // Otherwise, check current crosshair/raycast
+            if (!validTarget) {
+                Entity currentTarget = getTargetEntity(client, config.mobDetectionRange);
+                if (currentTarget != null) {
+                    lockedTarget = currentTarget;
+                    validTarget = true;
+                }
+            }
+
+            if (!validTarget) {
                 if (isCharging) {
                     reset(client);
                 }
@@ -150,6 +169,9 @@ public class AutoBowController {
 
         // Shooting cycle: Charge and Release
         if (!isCharging) {
+            // Lock target if available
+            lockedTarget = getTargetEntity(client, config.mobDetectionRange);
+
             // Start pulling the bow
             client.interactionManager.interactItem(client.player, bowHand);
             client.options.useKey.setPressed(true);
@@ -164,15 +186,19 @@ public class AutoBowController {
             if (useTime >= config.chargeTicks || chargeTimer >= config.chargeTicks) {
                 // Trajectory drop compensation:
                 if (config.compensateTrajectory) {
-                    Vec3d targetPos = getTargetPosition(client, config.mobDetectionRange);
+                    Vec3d targetPos = null;
+                    if (lockedTarget != null && lockedTarget.isAlive()) {
+                        targetPos = lockedTarget.getBoundingBox().getCenter();
+                    } else {
+                        targetPos = getTargetPosition(client, config.mobDetectionRange);
+                    }
+
                     if (targetPos != null) {
                         double compPitch = calculateCompensatedPitch(client.player.getCameraPosVec(1.0f), targetPos);
                         float targetPitch = (float) compPitch;
+                        float originalPitch = client.player.getPitch();
 
-                        // Update player camera pitch
-                        client.player.setPitch(targetPitch);
-
-                        // Send rotation update packet to server before releasing arrow so server applies compensated pitch
+                        // 1. Send look packet to server with compensated pitch so arrow spawns at compensated angle
                         if (client.player.networkHandler != null) {
                             client.player.networkHandler.sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
                                     client.player.getYaw(),
@@ -181,28 +207,45 @@ public class AutoBowController {
                                     false
                             ));
                         }
+
+                        // 2. Set client pitch for the release call
+                        client.player.setPitch(targetPitch);
+                        client.interactionManager.stopUsingItem(client.player);
+
+                        // 3. Immediately restore original player pitch so the screen does NOT jerk away from the mob!
+                        client.player.setPitch(originalPitch);
+                        if (client.player.networkHandler != null) {
+                            client.player.networkHandler.sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
+                                    client.player.getYaw(),
+                                    originalPitch,
+                                    client.player.isOnGround(),
+                                    false
+                            ));
+                        }
+                    } else {
+                        client.interactionManager.stopUsingItem(client.player);
                     }
+                } else {
+                    // Direct release without compensation
+                    client.interactionManager.stopUsingItem(client.player);
                 }
 
-                // Release arrow!
-                client.interactionManager.stopUsingItem(client.player);
                 client.options.useKey.setPressed(false);
                 isCharging = false;
                 chargeTimer = 0;
+                lockedTarget = null;
                 cooldownTimer = Math.max(1, config.releaseDelayTicks);
             }
         }
     }
 
-    public static Vec3d getTargetPosition(MinecraftClient client, double maxDistance) {
+    public static Entity getTargetEntity(MinecraftClient client, double maxDistance) {
         if (client.player == null || client.world == null) return null;
 
-        // 1. Direct crosshair hit result
         if (client.targetedEntity instanceof LivingEntity living && living.isAlive()) {
-            return living.getBoundingBox().getCenter();
+            return living;
         }
 
-        // 2. Extended raycast along camera rotation vector
         Vec3d cameraPos = client.player.getCameraPosVec(1.0f);
         Vec3d lookVec = client.player.getRotationVec(1.0f);
         Vec3d endPos = cameraPos.add(lookVec.multiply(maxDistance));
@@ -221,10 +264,20 @@ public class AutoBowController {
         );
 
         if (hit != null && hit.getEntity() instanceof LivingEntity living && living.isAlive()) {
+            return living;
+        }
+
+        return null;
+    }
+
+    public static Vec3d getTargetPosition(MinecraftClient client, double maxDistance) {
+        if (client.player == null || client.world == null) return null;
+
+        Entity entity = getTargetEntity(client, maxDistance);
+        if (entity instanceof LivingEntity living) {
             return living.getBoundingBox().getCenter();
         }
 
-        // 3. Fallback: block hit along crosshair (e.g. aiming at the bottom of the mob chute)
         HitResult blockHit = client.player.raycast(maxDistance, 1.0f, false);
         if (blockHit != null && blockHit.getType() == HitResult.Type.BLOCK) {
             return blockHit.getPos();
@@ -247,7 +300,6 @@ public class AutoBowController {
         double directPitch = -Math.toDegrees(Math.atan2(dy, distHoriz));
 
         // In Minecraft pitch: negative = UP, positive = DOWN
-        // Downward gravity drops arrow below target, so we aim higher (more negative pitch)
         double lowPitch = Math.max(-89.0, directPitch - 40.0);
         double highPitch = Math.min(89.0, directPitch);
 
@@ -255,10 +307,8 @@ public class AutoBowController {
             double midPitch = (lowPitch + highPitch) / 2.0;
             double error = simulateDropError(start, target, midPitch, dx, dz, distHoriz);
             if (error > 0) {
-                // Arrow landed BELOW target -> need to aim higher (more negative pitch)
                 highPitch = midPitch;
             } else {
-                // Arrow landed ABOVE target -> need to aim lower (less negative pitch)
                 lowPitch = midPitch;
             }
         }
@@ -419,35 +469,6 @@ public class AutoBowController {
         );
     }
 
-    public static boolean isMobInCrosshair(MinecraftClient client, double maxDistance) {
-        if (client.player == null || client.world == null) return false;
-
-        // 1. Direct crosshair hit result
-        if (client.targetedEntity instanceof LivingEntity living && living.isAlive()) {
-            return true;
-        }
-
-        // 2. Extended raycast along camera rotation vector
-        Vec3d cameraPos = client.player.getCameraPosVec(1.0f);
-        Vec3d lookVec = client.player.getRotationVec(1.0f);
-        Vec3d endPos = cameraPos.add(lookVec.multiply(maxDistance));
-
-        Box searchBox = client.player.getBoundingBox()
-                .stretch(lookVec.multiply(maxDistance))
-                .expand(1.0D);
-
-        EntityHitResult hit = ProjectileUtil.raycast(
-                client.player,
-                cameraPos,
-                endPos,
-                searchBox,
-                entity -> !entity.isSpectator() && entity.isAlive() && (entity instanceof LivingEntity),
-                maxDistance * maxDistance
-        );
-
-        return hit != null && hit.getEntity() instanceof LivingEntity living && living.isAlive();
-    }
-
     public static boolean hasMending(ItemStack stack) {
         return hasEnchantment(stack, Enchantments.MENDING);
     }
@@ -499,6 +520,7 @@ public class AutoBowController {
             }
             isCharging = false;
         }
+        lockedTarget = null;
         chargeTimer = 0;
         cooldownTimer = 0;
     }

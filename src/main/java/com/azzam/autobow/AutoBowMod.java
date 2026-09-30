@@ -3,6 +3,7 @@ package com.azzam.autobow;
 import com.azzam.autobow.config.AutoBowConfig;
 import com.azzam.autobow.gui.AutoBowConfigScreen;
 import com.azzam.autobow.gui.AutoBowHud;
+import com.azzam.autobow.gui.AutoBowHudEditScreen;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
@@ -24,6 +25,7 @@ public class AutoBowMod implements ClientModInitializer {
 
     private static KeyBinding toggleKey;
     private static KeyBinding configKey;
+    private static KeyBinding hudKey;
 
     @Override
     public void onInitializeClient() {
@@ -49,6 +51,13 @@ public class AutoBowMod implements ClientModInitializer {
                 category
         ));
 
+        hudKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.autobow.hud",
+                InputUtil.Type.KEYSYM,
+                GLFW.GLFW_KEY_H,
+                category
+        ));
+
         // Client Tick Event
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             AutoBowConfig config = AutoBowConfig.getInstance();
@@ -70,6 +79,18 @@ public class AutoBowMod implements ClientModInitializer {
                 client.setScreen(new AutoBowConfigScreen(client.currentScreen));
             }
 
+            // Check HUD Key
+            while (hudKey.wasPressed()) {
+                config.showHud = !config.showHud;
+                config.save();
+                if (client.player != null) {
+                    client.player.sendMessage(
+                            Text.literal("§6[AutoBow] §fHUD Overlay " + (config.showHud ? "§aSHOWN" : "§cHIDDEN")),
+                            true
+                    );
+                }
+            }
+
             // Run controller tick
             AutoBowController.onTick(client);
         });
@@ -87,6 +108,18 @@ public class AutoBowMod implements ClientModInitializer {
                         config.enabled = !config.enabled;
                         config.save();
                         context.getSource().sendFeedback(Text.literal("§6[AutoBow] §fAuto-Bow is now " + (config.enabled ? "§aENABLED" : "§cDISABLED")));
+                        return 1;
+                    }))
+                    .then(ClientCommandManager.literal("hud").executes(context -> {
+                        AutoBowConfig config = AutoBowConfig.getInstance();
+                        config.showHud = !config.showHud;
+                        config.save();
+                        context.getSource().sendFeedback(Text.literal("§6[AutoBow] §fHUD Overlay is now " + (config.showHud ? "§aSHOWN" : "§cHIDDEN")));
+                        return 1;
+                    }))
+                    .then(ClientCommandManager.literal("move").executes(context -> {
+                        net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
+                        client.send(() -> client.setScreen(new AutoBowHudEditScreen(client.currentScreen)));
                         return 1;
                     }))
                     .then(ClientCommandManager.literal("config").executes(context -> {
@@ -133,6 +166,7 @@ public class AutoBowMod implements ClientModInitializer {
                         context.getSource().sendFeedback(Text.literal("Auto-Switch Bow: " + (config.autoSwitchBow ? "§aYES" : "§cNO")));
                         context.getSource().sendFeedback(Text.literal("Switch Priority: §b" + (config.switchPreference != null ? config.switchPreference.getDisplayName() : "Any Bow")));
                         context.getSource().sendFeedback(Text.literal("Trajectory Assist: " + (config.compensateTrajectory ? "§aYES (Auto-Drop Comp)" : "§cNO")));
+                        context.getSource().sendFeedback(Text.literal("HUD Overlay: " + (config.showHud ? "§aSHOWN (" + config.hudPosition.getDisplayName() + ")" : "§cHIDDEN")));
                         context.getSource().sendFeedback(Text.literal("Charge Ticks: §e" + config.chargeTicks + " ticks"));
                         context.getSource().sendFeedback(Text.literal("Shot Delay: §e" + config.releaseDelayTicks + " ticks"));
                         context.getSource().sendFeedback(Text.literal("Targeting Mode: " + (config.onlyWhenTargetingMob ? "§bOnly On Mob" : "§bContinuous")));

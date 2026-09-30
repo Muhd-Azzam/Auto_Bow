@@ -27,6 +27,7 @@ public class AutoBowConfig {
     public boolean onlyWhenTargetingMob = false;
     public boolean playSoundWarning = true;
     public boolean showHud = true;
+    public HudPosition hudPosition = HudPosition.TOP_LEFT;
     public int hudX = 10;
     public int hudY = 10;
 
@@ -44,6 +45,9 @@ public class AutoBowConfig {
                 if (config != null) {
                     if (config.switchPreference == null) {
                         config.switchPreference = BowSwitchPreference.ANY;
+                    }
+                    if (config.hudPosition == null) {
+                        config.hudPosition = HudPosition.TOP_LEFT;
                     }
                     if (config.mobDetectionRange <= 0) {
                         config.mobDetectionRange = 24;
