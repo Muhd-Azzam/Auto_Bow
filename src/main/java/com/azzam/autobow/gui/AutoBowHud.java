@@ -10,6 +10,13 @@ import net.minecraft.item.Items;
 import net.minecraft.text.Text;
 
 public class AutoBowHud {
+    // Colors with full Alpha (0xFF) channel to ensure visibility in modern Minecraft DrawContext
+    private static final int COLOR_WHITE = 0xFFFFFFFF;
+    private static final int COLOR_GREEN = 0xFF55FF55;
+    private static final int COLOR_GOLD  = 0xFFFFAA00;
+    private static final int COLOR_RED   = 0xFFFF5555;
+    private static final int COLOR_GRAY  = 0xFFAAAAAA;
+
     public static void render(DrawContext context, MinecraftClient client) {
         AutoBowConfig config = AutoBowConfig.getInstance();
         if (!config.showHud || client.options.hudHidden || client.player == null) {
@@ -28,7 +35,8 @@ public class AutoBowHud {
         String statusText = "AutoBow: " + (config.enabled ? "§a[ON]" : "§c[OFF]");
         String durabilityText = null;
         String ammoText = null;
-        int durColor = 0xFFFFFF;
+        String assistText = config.compensateTrajectory ? "Trajectory: §b[Drop Assist ON]" : null;
+        int durColor = COLOR_WHITE;
 
         ItemStack bow = null;
         if (client.player.getMainHandStack().isOf(Items.BOW)) {
@@ -47,11 +55,11 @@ public class AutoBowHud {
             durabilityText = "Bow: " + curDur + "/" + maxDur + enchTag;
 
             if (curDur <= config.durabilityThreshold) {
-                durColor = 0xFF5555; // Red
+                durColor = COLOR_RED;
             } else if (curDur <= config.durabilityThreshold * 2) {
-                durColor = 0xFFAA00; // Gold
+                durColor = COLOR_GOLD;
             } else {
-                durColor = 0x55FF55; // Green
+                durColor = COLOR_GREEN;
             }
 
             int arrows = AutoBowController.getArrowCount(client.player);
@@ -70,17 +78,23 @@ public class AutoBowHud {
         if (ammoText != null) {
             width = Math.max(width, textRenderer.getWidth(ammoText));
         }
+        if (assistText != null && config.enabled) {
+            width = Math.max(width, textRenderer.getWidth(assistText));
+        }
 
-        int height = 12;
-        if (durabilityText != null) height += 11;
-        if (ammoText != null) height += 11;
+        int lineCount = 1;
+        if (durabilityText != null) lineCount++;
+        if (ammoText != null) lineCount++;
+        if (assistText != null && config.enabled) lineCount++;
+
+        int height = lineCount * 11 + 2;
 
         // Dark background box
-        context.fill(x - 3, y - 3, x + width + 3, y + height, 0x80000000);
+        context.fill(x - 4, y - 4, x + width + 4, y + height - 1, 0x80000000);
 
         int curY = y;
         // Status Line
-        context.drawTextWithShadow(textRenderer, Text.literal(statusText), x, curY, 0xFFFFFF);
+        context.drawTextWithShadow(textRenderer, Text.literal(statusText), x, curY, COLOR_WHITE);
         curY += 11;
 
         // Durability Line
@@ -91,7 +105,13 @@ public class AutoBowHud {
 
         // Ammo Line
         if (ammoText != null) {
-            context.drawTextWithShadow(textRenderer, Text.literal(ammoText), x, curY, 0xFFFFFF);
+            context.drawTextWithShadow(textRenderer, Text.literal(ammoText), x, curY, COLOR_WHITE);
+            curY += 11;
+        }
+
+        // Trajectory Assist Line
+        if (assistText != null && config.enabled) {
+            context.drawTextWithShadow(textRenderer, Text.literal(assistText), x, curY, COLOR_GRAY);
         }
     }
 }

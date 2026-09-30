@@ -82,7 +82,13 @@ public class AutoBowConfigScreen extends Screen {
                 new RangeSliderWidget(rightCol, startY + rowGap * 2, buttonWidth, buttonHeight, config)
         );
 
-        // Row 4: Charge Ticks & Shot Cooldown Delay
+        // Row 4: Trajectory Assist & Charge Ticks
+        this.addDrawableChild(
+                CyclingButtonWidget.onOffBuilder(config.compensateTrajectory)
+                        .build(leftCol, startY + rowGap * 3, buttonWidth, buttonHeight, Text.literal("Trajectory Assist"),
+                                (button, value) -> config.compensateTrajectory = value)
+        );
+
         List<Integer> chargeValues = List.of(16, 18, 20, 22, 25);
         int currentCharge = chargeValues.contains(config.chargeTicks) ? config.chargeTicks : 20;
         this.addDrawableChild(
@@ -91,20 +97,8 @@ public class AutoBowConfigScreen extends Screen {
                                 currentCharge
                         )
                         .values(chargeValues)
-                        .build(leftCol, startY + rowGap * 3, buttonWidth, buttonHeight, Text.literal("Charge Time"),
+                        .build(rightCol, startY + rowGap * 3, buttonWidth, buttonHeight, Text.literal("Charge Time"),
                                 (button, value) -> config.chargeTicks = value)
-        );
-
-        List<Integer> delayValues = List.of(1, 2, 3, 4, 6, 10);
-        int currentDelay = delayValues.contains(config.releaseDelayTicks) ? config.releaseDelayTicks : 3;
-        this.addDrawableChild(
-                CyclingButtonWidget.<Integer>builder(
-                                val -> Text.literal(val + " ticks"),
-                                currentDelay
-                        )
-                        .values(delayValues)
-                        .build(rightCol, startY + rowGap * 3, buttonWidth, buttonHeight, Text.literal("Shot Delay"),
-                                (button, value) -> config.releaseDelayTicks = value)
         );
 
         // Row 5: Sound Warning & HUD Display

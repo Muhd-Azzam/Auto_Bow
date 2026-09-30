@@ -118,6 +118,13 @@ public class AutoBowMod implements ClientModInitializer {
                                     })
                             )
                     )
+                    .then(ClientCommandManager.literal("trajectory").executes(context -> {
+                        AutoBowConfig config = AutoBowConfig.getInstance();
+                        config.compensateTrajectory = !config.compensateTrajectory;
+                        config.save();
+                        context.getSource().sendFeedback(Text.literal("§6[AutoBow] §fTrajectory Drop Assist is now " + (config.compensateTrajectory ? "§aENABLED" : "§cDISABLED")));
+                        return 1;
+                    }))
                     .then(ClientCommandManager.literal("status").executes(context -> {
                         AutoBowConfig config = AutoBowConfig.getInstance();
                         context.getSource().sendFeedback(Text.literal("§6=== AutoBow Status ==="));
@@ -125,6 +132,7 @@ public class AutoBowMod implements ClientModInitializer {
                         context.getSource().sendFeedback(Text.literal("Durability Protection: §e" + config.durabilityThreshold + " min durability"));
                         context.getSource().sendFeedback(Text.literal("Auto-Switch Bow: " + (config.autoSwitchBow ? "§aYES" : "§cNO")));
                         context.getSource().sendFeedback(Text.literal("Switch Priority: §b" + (config.switchPreference != null ? config.switchPreference.getDisplayName() : "Any Bow")));
+                        context.getSource().sendFeedback(Text.literal("Trajectory Assist: " + (config.compensateTrajectory ? "§aYES (Auto-Drop Comp)" : "§cNO")));
                         context.getSource().sendFeedback(Text.literal("Charge Ticks: §e" + config.chargeTicks + " ticks"));
                         context.getSource().sendFeedback(Text.literal("Shot Delay: §e" + config.releaseDelayTicks + " ticks"));
                         context.getSource().sendFeedback(Text.literal("Targeting Mode: " + (config.onlyWhenTargetingMob ? "§bOnly On Mob" : "§bContinuous")));

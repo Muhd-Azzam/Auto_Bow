@@ -13,6 +13,7 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.projectile.ProjectileUtil;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.entry.RegistryEntry;
@@ -21,6 +22,7 @@ import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.EntityHitResult;
+import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 
@@ -160,6 +162,28 @@ public class AutoBowController {
             int useTime = client.player.getItemUseTime();
             // Once target charge duration is reached (default: 20 ticks for full power)
             if (useTime >= config.chargeTicks || chargeTimer >= config.chargeTicks) {
+                // Trajectory drop compensation:
+                if (config.compensateTrajectory) {
+                    Vec3d targetPos = getTargetPosition(client, config.mobDetectionRange);
+                    if (targetPos != null) {
+                        double compPitch = calculateCompensatedPitch(client.player.getCameraPosVec(1.0f), targetPos);
+                        float targetPitch = (float) compPitch;
+
+                        // Update player camera pitch
+                        client.player.setPitch(targetPitch);
+
+                        // Send rotation update packet to server before releasing arrow so server applies compensated pitch
+                        if (client.player.networkHandler != null) {
+                            client.player.networkHandler.sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
+                                    client.player.getYaw(),
+                                    targetPitch,
+                                    client.player.isOnGround(),
+                                    false
+                            ));
+                        }
+                    }
+                }
+
                 // Release arrow!
                 client.interactionManager.stopUsingItem(client.player);
                 client.options.useKey.setPressed(false);
@@ -168,6 +192,121 @@ public class AutoBowController {
                 cooldownTimer = Math.max(1, config.releaseDelayTicks);
             }
         }
+    }
+
+    public static Vec3d getTargetPosition(MinecraftClient client, double maxDistance) {
+        if (client.player == null || client.world == null) return null;
+
+        // 1. Direct crosshair hit result
+        if (client.targetedEntity instanceof LivingEntity living && living.isAlive()) {
+            return living.getBoundingBox().getCenter();
+        }
+
+        // 2. Extended raycast along camera rotation vector
+        Vec3d cameraPos = client.player.getCameraPosVec(1.0f);
+        Vec3d lookVec = client.player.getRotationVec(1.0f);
+        Vec3d endPos = cameraPos.add(lookVec.multiply(maxDistance));
+
+        Box searchBox = client.player.getBoundingBox()
+                .stretch(lookVec.multiply(maxDistance))
+                .expand(1.0D);
+
+        EntityHitResult hit = ProjectileUtil.raycast(
+                client.player,
+                cameraPos,
+                endPos,
+                searchBox,
+                entity -> !entity.isSpectator() && entity.isAlive() && (entity instanceof LivingEntity),
+                maxDistance * maxDistance
+        );
+
+        if (hit != null && hit.getEntity() instanceof LivingEntity living && living.isAlive()) {
+            return living.getBoundingBox().getCenter();
+        }
+
+        // 3. Fallback: block hit along crosshair (e.g. aiming at the bottom of the mob chute)
+        HitResult blockHit = client.player.raycast(maxDistance, 1.0f, false);
+        if (blockHit != null && blockHit.getType() == HitResult.Type.BLOCK) {
+            return blockHit.getPos();
+        }
+
+        return null;
+    }
+
+    public static double calculateCompensatedPitch(Vec3d start, Vec3d target) {
+        double dx = target.x - start.x;
+        double dy = target.y - start.y;
+        double dz = target.z - start.z;
+        double distHoriz = Math.sqrt(dx * dx + dz * dz);
+
+        if (distHoriz < 2.0) {
+            return -Math.toDegrees(Math.atan2(dy, distHoriz));
+        }
+
+        // Direct pitch angle (straight line to target)
+        double directPitch = -Math.toDegrees(Math.atan2(dy, distHoriz));
+
+        // In Minecraft pitch: negative = UP, positive = DOWN
+        // Downward gravity drops arrow below target, so we aim higher (more negative pitch)
+        double lowPitch = Math.max(-89.0, directPitch - 40.0);
+        double highPitch = Math.min(89.0, directPitch);
+
+        for (int iter = 0; iter < 15; iter++) {
+            double midPitch = (lowPitch + highPitch) / 2.0;
+            double error = simulateDropError(start, target, midPitch, dx, dz, distHoriz);
+            if (error > 0) {
+                // Arrow landed BELOW target -> need to aim higher (more negative pitch)
+                highPitch = midPitch;
+            } else {
+                // Arrow landed ABOVE target -> need to aim lower (less negative pitch)
+                lowPitch = midPitch;
+            }
+        }
+
+        return (lowPitch + highPitch) / 2.0;
+    }
+
+    private static double simulateDropError(Vec3d start, Vec3d target, double testPitch, double dx, double dz, double distHoriz) {
+        double pitchRad = Math.toRadians(testPitch);
+        double yawRad = Math.atan2(-dx, dz);
+        double speed = 3.0; // Full bow charge speed in Minecraft
+
+        double vx = -Math.sin(yawRad) * Math.cos(pitchRad) * speed;
+        double vy = -Math.sin(pitchRad) * speed;
+        double vz = Math.cos(yawRad) * Math.cos(pitchRad) * speed;
+
+        double px = start.x;
+        double py = start.y;
+        double pz = start.z;
+
+        double targetDistSq = distHoriz * distHoriz;
+
+        for (int tick = 0; tick < 100; tick++) {
+            double nextPx = px + vx;
+            double nextPy = py + vy;
+            double nextPz = pz + vz;
+
+            double curDistSq = (nextPx - start.x) * (nextPx - start.x) + (nextPz - start.z) * (nextPz - start.z);
+            if (curDistSq >= targetDistSq) {
+                double prevDistSq = (px - start.x) * (px - start.x) + (pz - start.z) * (pz - start.z);
+                double prevDist = Math.sqrt(prevDistSq);
+                double nextDist = Math.sqrt(curDistSq);
+                double t = (distHoriz - prevDist) / Math.max(0.0001, (nextDist - prevDist));
+                double yAtTarget = py + t * (nextPy - py);
+
+                return target.y - yAtTarget;
+            }
+
+            px = nextPx;
+            py = nextPy;
+            pz = nextPz;
+
+            vx *= 0.99;
+            vy = vy * 0.99 - 0.05;
+            vz *= 0.99;
+        }
+
+        return target.y - py;
     }
 
     private static void stopForArrowIssue(MinecraftClient client, AutoBowConfig config, String message) {

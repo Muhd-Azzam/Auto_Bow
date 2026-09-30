@@ -21,6 +21,7 @@ public class AutoBowConfig {
     public boolean autoSwitchBow = true;
     public BowSwitchPreference switchPreference = BowSwitchPreference.ANY;
     public int mobDetectionRange = 24; // Blocks (4 to 64)
+    public boolean compensateTrajectory = true; // Auto-adjust pitch for arrow gravity drop
     public int chargeTicks = 20;
     public int releaseDelayTicks = 3;
     public boolean onlyWhenTargetingMob = false;
