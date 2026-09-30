@@ -16,7 +16,6 @@ public class AutoBowHud {
             return;
         }
 
-        // Only show if HUD is enabled and either mod is ON or player is holding a bow
         boolean holdingBow = client.player.getMainHandStack().isOf(Items.BOW) || client.player.getOffHandStack().isOf(Items.BOW);
         if (!config.enabled && !holdingBow) {
             return;
@@ -28,6 +27,7 @@ public class AutoBowHud {
 
         String statusText = "AutoBow: " + (config.enabled ? "§a[ON]" : "§c[OFF]");
         String durabilityText = null;
+        String ammoText = null;
         int durColor = 0xFFFFFF;
 
         ItemStack bow = null;
@@ -40,7 +40,12 @@ public class AutoBowHud {
         if (bow != null && bow.isDamageable()) {
             int maxDur = bow.getMaxDamage();
             int curDur = maxDur - bow.getDamage();
-            durabilityText = "Bow: " + curDur + "/" + maxDur + " (Min: " + config.durabilityThreshold + ")";
+            boolean mending = AutoBowController.hasMending(bow);
+            boolean infinity = AutoBowController.hasInfinity(bow);
+
+            String enchTag = mending ? " §b[Mending]" : (infinity ? " §d[Infinity]" : "");
+            durabilityText = "Bow: " + curDur + "/" + maxDur + enchTag;
+
             if (curDur <= config.durabilityThreshold) {
                 durColor = 0xFF5555; // Red
             } else if (curDur <= config.durabilityThreshold * 2) {
@@ -48,24 +53,45 @@ public class AutoBowHud {
             } else {
                 durColor = 0x55FF55; // Green
             }
+
+            int arrows = AutoBowController.getArrowCount(client.player);
+            if (infinity) {
+                boolean hasArrow = AutoBowController.hasRegularArrow(client.player);
+                ammoText = "Ammo: " + (hasArrow ? "§a∞ (Ready)" : "§cNeed 1 Arrow");
+            } else {
+                ammoText = "Ammo: " + (arrows > 0 ? "§e" + arrows + " arrows" : "§c0 (Empty)");
+            }
         }
 
         int width = textRenderer.getWidth(statusText);
         if (durabilityText != null) {
             width = Math.max(width, textRenderer.getWidth(durabilityText));
         }
+        if (ammoText != null) {
+            width = Math.max(width, textRenderer.getWidth(ammoText));
+        }
 
-        int height = (durabilityText != null) ? 22 : 12;
+        int height = 12;
+        if (durabilityText != null) height += 11;
+        if (ammoText != null) height += 11;
 
-        // Background box
-        context.fill(x - 3, y - 3, x + width + 3, y + height + 1, 0x80000000);
+        // Dark background box
+        context.fill(x - 3, y - 3, x + width + 3, y + height, 0x80000000);
 
+        int curY = y;
         // Status Line
-        context.drawTextWithShadow(textRenderer, Text.literal(statusText), x, y, 0xFFFFFF);
+        context.drawTextWithShadow(textRenderer, Text.literal(statusText), x, curY, 0xFFFFFF);
+        curY += 11;
 
         // Durability Line
         if (durabilityText != null) {
-            context.drawTextWithShadow(textRenderer, Text.literal(durabilityText), x, y + 11, durColor);
+            context.drawTextWithShadow(textRenderer, Text.literal(durabilityText), x, curY, durColor);
+            curY += 11;
+        }
+
+        // Ammo Line
+        if (ammoText != null) {
+            context.drawTextWithShadow(textRenderer, Text.literal(ammoText), x, curY, 0xFFFFFF);
         }
     }
 }

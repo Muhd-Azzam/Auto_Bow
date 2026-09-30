@@ -19,6 +19,8 @@ public class AutoBowConfig {
     public boolean enabled = false;
     public int durabilityThreshold = 10;
     public boolean autoSwitchBow = true;
+    public BowSwitchPreference switchPreference = BowSwitchPreference.ANY;
+    public int mobDetectionRange = 24; // Blocks (4 to 64)
     public int chargeTicks = 20;
     public int releaseDelayTicks = 3;
     public boolean onlyWhenTargetingMob = false;
@@ -39,6 +41,12 @@ public class AutoBowConfig {
             try (FileReader reader = new FileReader(CONFIG_FILE)) {
                 AutoBowConfig config = GSON.fromJson(reader, AutoBowConfig.class);
                 if (config != null) {
+                    if (config.switchPreference == null) {
+                        config.switchPreference = BowSwitchPreference.ANY;
+                    }
+                    if (config.mobDetectionRange <= 0) {
+                        config.mobDetectionRange = 24;
+                    }
                     return config;
                 }
             } catch (Exception e) {

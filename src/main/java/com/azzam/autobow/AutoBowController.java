@@ -1,16 +1,28 @@
 package com.azzam.autobow;
 
 import com.azzam.autobow.config.AutoBowConfig;
+import com.azzam.autobow.config.BowSwitchPreference;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.component.type.ItemEnchantmentsComponent;
+import net.minecraft.enchantment.Enchantment;
+import net.minecraft.enchantment.EnchantmentHelper;
+import net.minecraft.enchantment.Enchantments;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.projectile.ProjectileUtil;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
+import net.minecraft.registry.RegistryKey;
+import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
+import net.minecraft.util.hit.EntityHitResult;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Vec3d;
 
 public class AutoBowController {
     private static int chargeTimer = 0;
@@ -60,18 +72,39 @@ public class AutoBowController {
             return;
         }
 
+        boolean hasInfinity = hasInfinity(bowStack);
+        boolean hasMending = hasMending(bowStack);
+
+        // Arrow check:
+        if (!client.player.getAbilities().creativeMode) {
+            int arrowCount = getArrowCount(client.player);
+            if (hasInfinity) {
+                // Infinity bow requires at least 1 regular arrow in inventory
+                if (!hasRegularArrow(client.player)) {
+                    stopForArrowIssue(client, config, "Infinity bow requires at least 1 regular arrow in inventory!");
+                    return;
+                }
+            } else {
+                // Non-Infinity (e.g. Mending or standard bow) consumes an arrow on every shot
+                if (arrowCount <= 0) {
+                    stopForArrowIssue(client, config, "Out of arrows for " + (hasMending ? "Mending" : "standard") + " bow!");
+                    return;
+                }
+            }
+        }
+
         // Durability protection check
         if (bowStack.isDamageable()) {
             int remainingDurability = bowStack.getMaxDamage() - bowStack.getDamage();
             if (remainingDurability <= config.durabilityThreshold) {
-                // Try switching to a spare bow if enabled
+                // Try switching to a spare bow according to user preference
                 boolean switched = false;
                 if (config.autoSwitchBow) {
-                    switched = trySwitchToSpareBow(client, config.durabilityThreshold);
+                    switched = trySwitchToSpareBow(client, config.durabilityThreshold, config.switchPreference);
                 }
 
                 if (!switched) {
-                    // No healthy bow available: Disable Auto-Bow and alert the player
+                    // No valid healthy bow available: Disable Auto-Bow and alert the player
                     reset(client);
                     config.enabled = false;
                     config.save();
@@ -81,8 +114,8 @@ public class AutoBowController {
                     }
 
                     client.player.sendMessage(
-                            Text.literal("§c[AutoBow] Protection Triggered: Bow durability is low (" 
-                                    + remainingDurability + " left)! Auto-Bow has been paused to prevent breakage."),
+                            Text.literal("§c[AutoBow] Protection Triggered: Bow durability is low ("
+                                    + remainingDurability + " left)! Auto-Bow stopped to protect your bow."),
                             false
                     );
                     return;
@@ -96,20 +129,10 @@ public class AutoBowController {
             }
         }
 
-        // Arrow check: Make sure player has ammo (unless creative mode)
-        if (!client.player.getAbilities().creativeMode) {
-            ItemStack projectile = client.player.getProjectileType(bowStack);
-            if (projectile.isEmpty()) {
-                reset(client);
-                client.player.sendMessage(Text.literal("§e[AutoBow] Out of arrows!"), true);
-                return;
-            }
-        }
-
-        // Optional targeting check: Only shoot when crosshair is pointing at a living entity
+        // Optional targeting check: Only shoot when crosshair detects a living entity within range
         if (config.onlyWhenTargetingMob) {
-            Entity target = client.targetedEntity;
-            if (target == null || !(target instanceof LivingEntity living) || !living.isAlive()) {
+            boolean mobDetected = isMobInCrosshair(client, config.mobDetectionRange);
+            if (!mobDetected) {
                 if (isCharging) {
                     reset(client);
                 }
@@ -147,8 +170,28 @@ public class AutoBowController {
         }
     }
 
-    private static boolean trySwitchToSpareBow(MinecraftClient client, int threshold) {
+    private static void stopForArrowIssue(MinecraftClient client, AutoBowConfig config, String message) {
+        reset(client);
+        config.enabled = false;
+        config.save();
+        if (config.playSoundWarning && client.player != null) {
+            client.player.playSound(SoundEvents.ENTITY_ITEM_BREAK.value(), 1.0f, 1.0f);
+        }
+        if (client.player != null) {
+            client.player.sendMessage(Text.literal("§c[AutoBow] " + message + " Auto-Bow stopped."), false);
+        }
+    }
+
+    private static boolean trySwitchToSpareBow(MinecraftClient client, int threshold, BowSwitchPreference preference) {
         if (client.player == null) return false;
+
+        int bestHotbarSlot = -1;
+        int bestHotbarScore = -1;
+        int bestHotbarDur = -1;
+
+        int bestInvSlot = -1;
+        int bestInvScore = -1;
+        int bestInvDur = -1;
 
         // 1. Check hotbar slots (0 to 8)
         for (int i = 0; i < 9; i++) {
@@ -157,34 +200,151 @@ public class AutoBowController {
             if (stack.isOf(Items.BOW) && stack.isDamageable()) {
                 int durability = stack.getMaxDamage() - stack.getDamage();
                 if (durability > threshold) {
-                    client.player.getInventory().setSelectedSlot(i);
-                    client.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(i));
-                    client.player.sendMessage(Text.literal("§a[AutoBow] Swapped to fresh bow in hotbar slot " + (i + 1) + " (" + durability + " durability)"), true);
-                    return true;
+                    int score = getCandidateScore(stack, preference);
+                    if (score > bestHotbarScore) {
+                        bestHotbarScore = score;
+                        bestHotbarSlot = i;
+                        bestHotbarDur = durability;
+                    }
                 }
             }
         }
 
-        // 2. Check main inventory slots (9 to 35) and swap into current hotbar slot
-        int hotbarSlot = client.player.getInventory().getSelectedSlot();
+        // 2. Check main inventory slots (9 to 35)
         for (int i = 9; i < 36; i++) {
             ItemStack stack = client.player.getInventory().getStack(i);
             if (stack.isOf(Items.BOW) && stack.isDamageable()) {
                 int durability = stack.getMaxDamage() - stack.getDamage();
                 if (durability > threshold) {
-                    client.interactionManager.clickSlot(
-                            client.player.playerScreenHandler.syncId,
-                            i,
-                            hotbarSlot,
-                            SlotActionType.SWAP,
-                            client.player
-                    );
-                    client.player.sendMessage(Text.literal("§a[AutoBow] Swapped fresh bow from inventory (" + durability + " durability)"), true);
-                    return true;
+                    int score = getCandidateScore(stack, preference);
+                    if (score > bestInvScore) {
+                        bestInvScore = score;
+                        bestInvSlot = i;
+                        bestInvDur = durability;
+                    }
                 }
             }
         }
 
+        // Determine best destination: Hotbar preferred if score is equal or higher
+        if (bestHotbarSlot != -1 && bestHotbarScore >= bestInvScore && bestHotbarScore > 0) {
+            ItemStack chosen = client.player.getInventory().getStack(bestHotbarSlot);
+            client.player.getInventory().setSelectedSlot(bestHotbarSlot);
+            client.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(bestHotbarSlot));
+            notifySwitch(client, chosen, bestHotbarDur, "hotbar slot " + (bestHotbarSlot + 1));
+            return true;
+        }
+
+        if (bestInvSlot != -1 && bestInvScore > 0) {
+            int hotbarSlot = client.player.getInventory().getSelectedSlot();
+            ItemStack chosen = client.player.getInventory().getStack(bestInvSlot);
+            client.interactionManager.clickSlot(
+                    client.player.playerScreenHandler.syncId,
+                    bestInvSlot,
+                    hotbarSlot,
+                    SlotActionType.SWAP,
+                    client.player
+            );
+            notifySwitch(client, chosen, bestInvDur, "inventory");
+            return true;
+        }
+
+        return false;
+    }
+
+    private static int getCandidateScore(ItemStack stack, BowSwitchPreference preference) {
+        boolean mending = hasMending(stack);
+        boolean infinity = hasInfinity(stack);
+
+        switch (preference) {
+            case ONLY_MENDING:
+                return mending ? 10 : -1;
+            case ONLY_INFINITY:
+                return infinity ? 10 : -1;
+            case PREFER_MENDING:
+                return mending ? 10 : (infinity ? 3 : 2);
+            case PREFER_INFINITY:
+                return infinity ? 10 : (mending ? 3 : 2);
+            case ANY:
+            default:
+                return 1;
+        }
+    }
+
+    private static void notifySwitch(MinecraftClient client, ItemStack bow, int durability, String source) {
+        if (client.player == null) return;
+        String type = hasMending(bow) ? "Mending" : (hasInfinity(bow) ? "Infinity" : "Standard");
+        client.player.sendMessage(
+                Text.literal("§a[AutoBow] Swapped to " + type + " bow from " + source + " (" + durability + " durability)"),
+                true
+        );
+    }
+
+    public static boolean isMobInCrosshair(MinecraftClient client, double maxDistance) {
+        if (client.player == null || client.world == null) return false;
+
+        // 1. Direct crosshair hit result
+        if (client.targetedEntity instanceof LivingEntity living && living.isAlive()) {
+            return true;
+        }
+
+        // 2. Extended raycast along camera rotation vector
+        Vec3d cameraPos = client.player.getCameraPosVec(1.0f);
+        Vec3d lookVec = client.player.getRotationVec(1.0f);
+        Vec3d endPos = cameraPos.add(lookVec.multiply(maxDistance));
+
+        Box searchBox = client.player.getBoundingBox()
+                .stretch(lookVec.multiply(maxDistance))
+                .expand(1.0D);
+
+        EntityHitResult hit = ProjectileUtil.raycast(
+                client.player,
+                cameraPos,
+                endPos,
+                searchBox,
+                entity -> !entity.isSpectator() && entity.isAlive() && (entity instanceof LivingEntity),
+                maxDistance * maxDistance
+        );
+
+        return hit != null && hit.getEntity() instanceof LivingEntity living && living.isAlive();
+    }
+
+    public static boolean hasMending(ItemStack stack) {
+        return hasEnchantment(stack, Enchantments.MENDING);
+    }
+
+    public static boolean hasInfinity(ItemStack stack) {
+        return hasEnchantment(stack, Enchantments.INFINITY);
+    }
+
+    public static boolean hasEnchantment(ItemStack stack, RegistryKey<Enchantment> key) {
+        ItemEnchantmentsComponent enchants = EnchantmentHelper.getEnchantments(stack);
+        for (RegistryEntry<Enchantment> entry : enchants.getEnchantments()) {
+            if (entry.matchesKey(key)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static int getArrowCount(ClientPlayerEntity player) {
+        int count = 0;
+        for (int i = 0; i < player.getInventory().size(); i++) {
+            ItemStack stack = player.getInventory().getStack(i);
+            if (stack.isOf(Items.ARROW) || stack.isOf(Items.SPECTRAL_ARROW) || stack.isOf(Items.TIPPED_ARROW)) {
+                count += stack.getCount();
+            }
+        }
+        return count;
+    }
+
+    public static boolean hasRegularArrow(ClientPlayerEntity player) {
+        for (int i = 0; i < player.getInventory().size(); i++) {
+            ItemStack stack = player.getInventory().getStack(i);
+            if (stack.isOf(Items.ARROW)) {
+                return true;
+            }
+        }
         return false;
     }
 

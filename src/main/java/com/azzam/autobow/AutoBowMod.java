@@ -106,15 +106,29 @@ public class AutoBowMod implements ClientModInitializer {
                                     })
                             )
                     )
+                    .then(ClientCommandManager.literal("range")
+                            .then(ClientCommandManager.argument("blocks", IntegerArgumentType.integer(4, 64))
+                                    .executes(context -> {
+                                        int val = IntegerArgumentType.getInteger(context, "blocks");
+                                        AutoBowConfig config = AutoBowConfig.getInstance();
+                                        config.mobDetectionRange = val;
+                                        config.save();
+                                        context.getSource().sendFeedback(Text.literal("§6[AutoBow] §fMob detection range set to §e" + val + " blocks"));
+                                        return 1;
+                                    })
+                            )
+                    )
                     .then(ClientCommandManager.literal("status").executes(context -> {
                         AutoBowConfig config = AutoBowConfig.getInstance();
                         context.getSource().sendFeedback(Text.literal("§6=== AutoBow Status ==="));
                         context.getSource().sendFeedback(Text.literal("Enabled: " + (config.enabled ? "§aYES" : "§cNO")));
                         context.getSource().sendFeedback(Text.literal("Durability Protection: §e" + config.durabilityThreshold + " min durability"));
                         context.getSource().sendFeedback(Text.literal("Auto-Switch Bow: " + (config.autoSwitchBow ? "§aYES" : "§cNO")));
+                        context.getSource().sendFeedback(Text.literal("Switch Priority: §b" + (config.switchPreference != null ? config.switchPreference.getDisplayName() : "Any Bow")));
                         context.getSource().sendFeedback(Text.literal("Charge Ticks: §e" + config.chargeTicks + " ticks"));
                         context.getSource().sendFeedback(Text.literal("Shot Delay: §e" + config.releaseDelayTicks + " ticks"));
                         context.getSource().sendFeedback(Text.literal("Targeting Mode: " + (config.onlyWhenTargetingMob ? "§bOnly On Mob" : "§bContinuous")));
+                        context.getSource().sendFeedback(Text.literal("Mob Detection Range: §e" + config.mobDetectionRange + " blocks"));
                         return 1;
                     }))
             );
