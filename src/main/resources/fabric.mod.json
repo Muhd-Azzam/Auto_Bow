@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "autobow",
+  "version": "${version}",
+  "name": "Auto Bow",
+  "description": "Automatically charges and fires the bow with durability protection for mob farms.",
+  "authors": [
+    "Azzam"
+  ],
+  "contact": {},
+  "license": "MIT",
+  "icon": "assets/autobow/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.azzam.autobow.AutoBowMod"
+    ],
+    "modmenu": [
+      "com.azzam.autobow.gui.AutoBowModMenu"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "modmenu": "*"
+  }
+}
