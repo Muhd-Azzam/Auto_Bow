@@ -442,22 +442,8 @@ public class AutoBowController {
     }
 
     private static int getCandidateScore(ItemStack stack, BowSwitchPreference preference) {
-        boolean mending = hasMending(stack);
-        boolean infinity = hasInfinity(stack);
-
-        switch (preference) {
-            case ONLY_MENDING:
-                return mending ? 10 : -1;
-            case ONLY_INFINITY:
-                return infinity ? 10 : -1;
-            case PREFER_MENDING:
-                return mending ? 10 : (infinity ? 3 : 2);
-            case PREFER_INFINITY:
-                return infinity ? 10 : (mending ? 3 : 2);
-            case ANY:
-            default:
-                return 1;
-        }
+        if (preference == null) preference = BowSwitchPreference.ANY;
+        return preference.getScore(hasMending(stack), hasInfinity(stack));
     }
 
     private static void notifySwitch(MinecraftClient client, ItemStack bow, int durability, String source) {

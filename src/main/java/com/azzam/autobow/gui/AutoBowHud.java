@@ -111,29 +111,9 @@ public class AutoBowHud {
             y = overrideY;
         } else {
             HudPosition pos = config.hudPosition != null ? config.hudPosition : HudPosition.TOP_LEFT;
-            switch (pos) {
-                case TOP_RIGHT:
-                    x = screenWidth - width - 12;
-                    y = 10;
-                    break;
-                case BOTTOM_LEFT:
-                    x = 10;
-                    y = screenHeight - height - 12;
-                    break;
-                case BOTTOM_RIGHT:
-                    x = screenWidth - width - 12;
-                    y = screenHeight - height - 12;
-                    break;
-                case CUSTOM:
-                    x = Math.max(0, Math.min(screenWidth - width - 6, config.hudX));
-                    y = Math.max(0, Math.min(screenHeight - height - 6, config.hudY));
-                    break;
-                case TOP_LEFT:
-                default:
-                    x = 10;
-                    y = 10;
-                    break;
-            }
+            int[] coords = pos.getCoordinates(screenWidth, screenHeight, width, height, config.hudX, config.hudY);
+            x = coords[0];
+            y = coords[1];
         }
 
         // Draw background box
