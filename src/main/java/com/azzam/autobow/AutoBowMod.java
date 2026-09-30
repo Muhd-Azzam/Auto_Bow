@@ -158,6 +158,13 @@ public class AutoBowMod implements ClientModInitializer {
                         context.getSource().sendFeedback(Text.literal("§6[AutoBow] §fTrajectory Drop Assist is now " + (config.compensateTrajectory ? "§aENABLED" : "§cDISABLED")));
                         return 1;
                     }))
+                    .then(ClientCommandManager.literal("menus").executes(context -> {
+                        AutoBowConfig config = AutoBowConfig.getInstance();
+                        config.workInMenus = !config.workInMenus;
+                        config.save();
+                        context.getSource().sendFeedback(Text.literal("§6[AutoBow] §fFire in Menus is now " + (config.workInMenus ? "§aENABLED" : "§cDISABLED")));
+                        return 1;
+                    }))
                     .then(ClientCommandManager.literal("status").executes(context -> {
                         AutoBowConfig config = AutoBowConfig.getInstance();
                         context.getSource().sendFeedback(Text.literal("§6=== AutoBow Status ==="));
@@ -166,6 +173,7 @@ public class AutoBowMod implements ClientModInitializer {
                         context.getSource().sendFeedback(Text.literal("Auto-Switch Bow: " + (config.autoSwitchBow ? "§aYES" : "§cNO")));
                         context.getSource().sendFeedback(Text.literal("Switch Priority: §b" + (config.switchPreference != null ? config.switchPreference.getDisplayName() : "Any Bow")));
                         context.getSource().sendFeedback(Text.literal("Trajectory Assist: " + (config.compensateTrajectory ? "§aYES (Auto-Drop Comp)" : "§cNO")));
+                        context.getSource().sendFeedback(Text.literal("Fire in Menus: " + (config.workInMenus ? "§aYES (Works in inventory/chests)" : "§cNO (Pauses)")));
                         context.getSource().sendFeedback(Text.literal("HUD Overlay: " + (config.showHud ? "§aSHOWN (" + config.hudPosition.getDisplayName() + ")" : "§cHIDDEN")));
                         context.getSource().sendFeedback(Text.literal("Charge Ticks: §e" + config.chargeTicks + " ticks"));
                         context.getSource().sendFeedback(Text.literal("Shot Delay: §e" + config.releaseDelayTicks + " ticks"));

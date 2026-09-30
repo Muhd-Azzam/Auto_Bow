@@ -52,8 +52,8 @@ public class AutoBowController {
             return;
         }
 
-        // If a GUI/screen is currently open (inventory, pause menu, chat, etc.), do not auto-shoot
-        if (client.currentScreen != null) {
+        // If a GUI/screen is currently open (inventory, pause menu, chat, etc.), check if workInMenus is allowed
+        if (client.currentScreen != null && !config.workInMenus) {
             reset(client);
             return;
         }

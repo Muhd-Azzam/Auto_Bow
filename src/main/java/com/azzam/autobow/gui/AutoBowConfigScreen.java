@@ -118,23 +118,30 @@ public class AutoBowConfigScreen extends Screen {
                                 (button, value) -> config.hudPosition = value)
         );
 
-        // Row 6: Drag HUD Button & Key Binds Button
+        // Row 6: Fire in Menus & Drag HUD Button
+        this.addDrawableChild(
+                CyclingButtonWidget.onOffBuilder(config.workInMenus)
+                        .build(leftCol, startY + rowGap * 5 + 2, buttonWidth, buttonHeight, Text.literal("Fire in Menus"),
+                                (button, value) -> config.workInMenus = value)
+        );
+
         this.addDrawableChild(
                 ButtonWidget.builder(Text.literal("Drag / Move HUD..."), button -> {
                     config.save();
                     if (this.client != null) {
                         this.client.setScreen(new AutoBowHudEditScreen(this));
                     }
-                }).dimensions(leftCol, startY + rowGap * 5 + 2, buttonWidth, buttonHeight).build()
+                }).dimensions(rightCol, startY + rowGap * 5 + 2, buttonWidth, buttonHeight).build()
         );
 
+        // Row 7: Key Binds Button & Done
         this.addDrawableChild(
                 ButtonWidget.builder(Text.literal("Configure Key Binds..."), button -> {
                     config.save();
                     if (this.client != null) {
                         this.client.setScreen(new KeybindsScreen(this, this.client.options));
                     }
-                }).dimensions(rightCol, startY + rowGap * 5 + 2, buttonWidth, buttonHeight).build()
+                }).dimensions(leftCol, startY + rowGap * 6 + 4, buttonWidth, buttonHeight).build()
         );
 
         // Done button at bottom
@@ -144,7 +151,7 @@ public class AutoBowConfigScreen extends Screen {
                     if (this.client != null) {
                         this.client.setScreen(this.parent);
                     }
-                }).dimensions(centerX - 100, startY + rowGap * 6 + 8, 200, 20).build()
+                }).dimensions(rightCol, startY + rowGap * 6 + 4, buttonWidth, buttonHeight).build()
         );
     }
 

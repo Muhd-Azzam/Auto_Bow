@@ -25,6 +25,7 @@ public class AutoBowConfig {
     public int chargeTicks = 20;
     public int releaseDelayTicks = 3;
     public boolean onlyWhenTargetingMob = false;
+    public boolean workInMenus = true; // Continue firing while in inventory, chests, or menus
     public boolean playSoundWarning = true;
     public boolean showHud = true;
     public HudPosition hudPosition = HudPosition.TOP_LEFT;
