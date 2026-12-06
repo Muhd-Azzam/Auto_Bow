@@ -86,3 +86,10 @@ Paparan **Auto-Bow Settings** GUI (boleh open tekan <kbd>O</kbd>, taip `/autobow
 .\gradlew.bat build
 ```
 Output JAR akan generate dekat `build/libs/auto_bow-1.0.0.jar`. Copy je file `.jar` tu masuk dalam folder `mods/` Minecraft (Fabric) korang.
+
+---
+
+## 👤 Author & License
+
+- **Author**: Azzam — [github.com/Muhd-Azzam](https://github.com/Muhd-Azzam)
+- **License**: [MIT License](LICENSE)
